@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catatan Akun Game</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1c1e21; --muted:#666; --line:#d8dbe0; --accent:#2456d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#121316; --card:#1d1f24; --text:#eceef1; --muted:#a0a4ab; --line:#333740; --accent:#7ea2ff; }
+  }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  section, article { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:12px; }
+  h1 { font-size:1.4rem; } h2 { font-size:1.05rem; margin-top:0; }
+  input[type=text] { width:100%; box-sizing:border-box; padding:10px; margin:4px 0 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-size:1rem; }
+  label.cek { display:flex; gap:8px; align-items:flex-start; margin:8px 0; }
+  button { padding:10px 14px; border-radius:8px; border:1px solid var(--accent); background:transparent; color:var(--accent); font-size:.95rem; margin:4px 4px 0 0; }
+  .muted { color:var(--muted); font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Catatan Akun Game</h1>
+  <p class="muted">Data hanya disimpan di browser ini. Jangan tulis password atau kode OTP. Aplikasi ini tidak terhubung ke server game dan tidak mereset akun.</p>
+
+  <section>
+    <h2>Tambah akun</h2>
+    <form id="form">
+      <label>Nama panggilan<input type="text" id="nama" required maxlength="40"></label>
+      <label>ID akun<input type="text" id="id" required inputmode="numeric" pattern="[0-9]+" maxlength="20"></label>
+      <label>Nomor server<input type="text" id="server" required inputmode="numeric" pattern="[0-9]+" maxlength="10"></label>
+      <button type="submit">Simpan</button>
+    </form>
+  </section>
+
+  <div id="daftar"></div>
+
+  <section>
+    <h2>Cadangan</h2>
+    <button id="ekspor" type="button">Unduh cadangan</button>
+    <button id="impor" type="button">Pulihkan dari file</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+    <p class="muted" id="pesan" role="status"></p>
+  </section>
+</main>
+<script>
+const KUNCI = 'catatan-akun-v1';
+const LANGKAH = [
+  'ID dan nomor server sudah dicatat',
+  'Email milik sendiri sudah dihubungkan',
+  'Email tampil sebagai terhubung di layar akun',
+  'Sudah dicek: email itu masih bisa dibuka'
+];
+let akun = [];
+try { akun = bersihkan(JSON.parse(localStorage.getItem(KUNCI) || '[]')); } catch (e) {}
+
+const $ = id => document.getElementById(id);
+
+function bersihkan(data) {
+  if (!Array.isArray(data)) throw new Error('format');
+  return data.map(a => ({
+    nama: String(a.nama).slice(0, 40),
+    id: String(a.id).slice(0, 20),
+    server: String(a.server).slice(0, 10),
+    cek: LANGKAH.map((_, i) => Boolean(a.cek && a.cek[i]))
+  }));
+}
+
+function simpan() {
+  try { localStorage.setItem(KUNCI, JSON.stringify(akun)); }
+  catch (e) { $('pesan').textContent = 'Browser menolak menyimpan. Unduh cadangan agar data tidak hilang.'; }
+}
+
+function el(tag, teks, kelas) {
+  const n = document.createElement(tag);
+  if (teks) n.textContent = teks;
+  if (kelas) n.className = kelas;
+  return n;
+}
+
+function tampilkan() {
+  const kotak = $('daftar');
+  kotak.replaceChildren();
+  akun.forEach((a, i) => {
+    const kartu = el('article');
+    const status = el('p', '', 'muted');
+    const perbarui = () => {
+      status.textContent = a.cek.every(Boolean)
+        ? 'Aman untuk ganti akun.'
+        : 'Belum aman untuk ganti akun. Selesaikan checklist dulu.';
+    };
+    kartu.append(el('h2', a.nama), el('p', 'ID ' + a.id + ' (server ' + a.server + ')'));
+    LANGKAH.forEach((teks, j) => {
+      const label = el('label', '', 'cek');
+      const kotakCek = el('input');
+      kotakCek.type = 'checkbox';
+      kotakCek.checked = a.cek[j];
+      kotakCek.addEventListener('change', () => { a.cek[j] = kotakCek.checked; simpan(); perbarui(); });
+      label.append(kotakCek, el('span', teks));
+      kartu.append(label);
+    });
+    const hapus = el('button', 'Hapus catatan');
+    hapus.type = 'button';
+    hapus.addEventListener('click', () => {
+      if (confirm('Hapus catatan "' + a.nama + '"? Akun di game tidak terpengaruh.')) {
+        akun.splice(i, 1); simpan(); tampilkan();
+      }
+    });
+    perbarui();
+    kartu.append(status, hapus);
+    kotak.append(kartu);
+  });
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  akun.push({ nama: $('nama').value.trim(), id: $('id').value, server: $('server').value, cek: LANGKAH.map(() => false) });
+  simpan(); tampilkan(); e.target.reset();
+});
+
+$('ekspor').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(akun, null, 2)], { type: 'application/json' }));
+  const a = el('a');
+  a.href = url; a.download = 'catatan-akun.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+$('impor').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const baru = bersihkan(JSON.parse(await f.text()));
+    if (akun.length && !confirm('Ganti semua catatan dengan isi file ini?')) return;
+    akun = baru; simpan(); tampilkan();
+    $('pesan').textContent = 'Cadangan dipulihkan.';
+  } catch (err) {
+    $('pesan').textContent = 'File tidak bisa dibaca.';
+  } finally {
+    e.target.value = '';
+  }
+});
+
+tampilkan();
+</script>
+</body>
+</html>
